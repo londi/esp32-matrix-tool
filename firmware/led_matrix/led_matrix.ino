@@ -59,11 +59,24 @@ Preferences prefs;
 
 // ---------- LEDs ----------
 
-// LEDs sind zeilenweise verdrahtet; das Bild wird um 90° im Uhrzeigersinn gedreht ausgegeben.
-uint16_t ledIndex(uint16_t i) {
-  uint8_t x = i % 8, y = i / 8;
-  return x * 8 + (7 - y);
+// Bildpixel → LED. Die Grundausrichtung (90° im Uhrzeigersinn, LEDs zeilenweise verdrahtet) passt
+// zum Board; dazu kommt die in der Web-App gewählte Drehung (0–3 × 90° im Uhrzeigersinn).
+uint8_t rotation = 0;
+uint8_t ledMap[NUM_LEDS];
+
+void updateLedMap() {
+  for (uint8_t i = 0; i < NUM_LEDS; i++) {
+    uint8_t x = i % 8, y = i / 8;
+    for (uint8_t r = 0; r < rotation; r++) {
+      uint8_t t = x;
+      x = 7 - y;
+      y = t;
+    }
+    ledMap[i] = x * 8 + (7 - y);
+  }
 }
+
+uint16_t ledIndex(uint16_t i) { return ledMap[i]; }
 
 void showFrame(const uint8_t* rgb) {
   for (uint16_t i = 0; i < NUM_LEDS; i++) {
@@ -487,6 +500,7 @@ void handleState() {
                 ",\"playlistActive\":" + (playlistActive ? "true" : "false") +
                 ",\"playlistPos\":" + String(playlistPos) +
                 ",\"live\":" + (liveUntil ? "true" : "false") +
+                ",\"rotation\":" + String(rotation * 90) +
                 ",\"time\":\"" + timeBuf + "\"" +
                 ",\"night\":{\"enabled\":" + (night.enabled ? "true" : "false") +
                 ",\"start\":" + String(night.start) + ",\"end\":" + String(night.end) +
@@ -666,6 +680,16 @@ void handleSetPlaylist() {
   sendOk();
 }
 
+void handleRotation() {
+  int deg = server.arg("value").toInt();
+  if (!server.hasArg("value") || deg < 0 || deg > 270 || deg % 90) return sendError(400, "Drehung muss 0, 90, 180 oder 270 sein");
+  rotation = deg / 90;
+  prefs.putUChar("rot", rotation);
+  updateLedMap();
+  redraw();
+  sendOk();
+}
+
 void handleNight() {
   night.enabled = server.arg("enabled") == "1";
   night.start = constrain(server.arg("start").toInt(), 0, 1439);
@@ -712,6 +736,8 @@ void setup() {
   pinMode(BOOT_BUTTON, INPUT_PULLUP);
   prefs.begin("matrix", false);
   userBrightness = min(prefs.getUChar("bright", DEFAULT_BRIGHTNESS), MAX_BRIGHTNESS);
+  rotation = prefs.getUChar("rot", 0) % 4;
+  updateLedMap();
   night.enabled = prefs.getBool("nOn", night.enabled);
   night.start = prefs.getUShort("nStart", night.start);
   night.end = prefs.getUShort("nEnd", night.end);
@@ -746,6 +772,7 @@ void setup() {
   server.on("/api/playlist", HTTP_GET, handleGetPlaylist);
   server.on("/api/playlist", HTTP_POST, handleSetPlaylist);
   server.on("/api/night", HTTP_POST, handleNight);
+  server.on("/api/rotation", HTTP_POST, handleRotation);
   server.onNotFound([] { sendError(404, "Nicht gefunden"); });
   server.begin();
 

@@ -55,6 +55,7 @@ Danach im Browser **http://matrix.local** öffnen (oder die IP aus dem Router).
 - **Playlist** aus Animationen und Effekten mit Dauer pro Eintrag
 - **Nachtmodus**: zeitgesteuert gedimmt oder aus (Zeit per NTP, Zeitzone MEZ/MESZ)
 - Die Matrix merkt sich nach einem Neustart, was zuletzt lief
+- **Drehen** (⟳ in der Kopfzeile): Bild in 90°-Schritten drehen, falls die Ausrichtung im Gehäuse nicht stimmt – wird gespeichert
 
 ## Gehäuse (3D-Druck)
 
@@ -87,8 +88,8 @@ die vier Eckstifte klemmen die Platine gegen das Raster. BOOT-Taste durch das kl
 ## Hinweise
 
 - Helligkeit ist in der Firmware auf 40/255 begrenzt (Waveshare warnt vor Überhitzung).
-- Beim ersten Test prüfen: Stimmen Farben (Rot ist rot?) und Ausrichtung (Katzenohren oben)?
-  Sonst in `led_matrix.ino` `NEO_RGB` ↔ `NEO_GRB` bzw. `ledIndex()` anpassen.
+- Beim ersten Test prüfen: Stimmen die Farben (Rot ist rot?)? Sonst in `led_matrix.ino` `NEO_RGB` ↔ `NEO_GRB` tauschen.
+  Die Ausrichtung lässt sich in der Web-App mit ⟳ korrigieren.
 - Max. 600 Frames pro Animation, ca. 1,4 MB Speicher für Animationen.
 
 ## Lizenz

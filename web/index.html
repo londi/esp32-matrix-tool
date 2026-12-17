@@ -68,6 +68,7 @@ input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; }
 <header>
   <h1>LED Matrix</h1>
   <label class="row"><span class="label">Helligkeit</span> <input id="brightness" type="range" min="0" max="40" value="15"></label>
+  <button id="rotate" title="Bild auf der Matrix um 90° im Uhrzeigersinn drehen">⟳ 0°</button>
   <span id="status" class="status">verbinde…</span>
 </header>
 
@@ -490,6 +491,8 @@ function renderDevice() {
   $('#save').disabled = $('#plSave').disabled = !online;
   $('#brightness').max = $('#nightBright').max = device.maxBrightness ?? 40;
   if (device.brightness !== undefined && document.activeElement !== $('#brightness')) $('#brightness').value = device.brightness;
+  $('#rotate').textContent = `⟳ ${device.rotation ?? 0}°`;
+  $('#rotate').disabled = !online;
   $('#storage').textContent = device.freeBytes !== undefined ? `Freier Speicher: ${(device.freeBytes / 1024).toFixed(0)} KB` : '';
   const anim = device.anims.find(a => a.id === device.playing);
   $('#nowPlaying').textContent = !online ? '' :
@@ -550,6 +553,7 @@ function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTi
 
 $('#brightness').oninput = debounce(e => post('/api/brightness', { value: e.target.value }).catch(err => toast(err.message, true)), 150);
 $('#stop').onclick = () => run(() => post('/api/stop'));
+$('#rotate').onclick = () => run(() => post('/api/rotation', { value: ((device.rotation ?? 0) + 90) % 360 }));
 
 // ---------- Sichern / Wiederherstellen ----------
 // Backup-Datei: { format: "led-matrix-backup", version: 1, anims: [{id, name, fps, frames: [384 Hex-Zeichen]}], playlist }
