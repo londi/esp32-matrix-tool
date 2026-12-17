@@ -1,0 +1,717 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LED Matrix</title>
+<style>
+:root {
+  --bg: #111214; --panel: #1b1c20; --panel2: #24262b; --line: #33363d;
+  --text: #e9e9ec; --muted: #9a9ca5; --accent: #ff8c1a; --danger: #ff5a5a; --ok: #3ddc84;
+  --led-off: #2a2b30;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, -apple-system, sans-serif; }
+header { display: flex; align-items: center; gap: 16px; padding: 12px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+header h1 { font-size: 18px; margin: 0; margin-right: auto; }
+.status { font-size: 12px; color: var(--muted); }
+.status.off { color: var(--danger); }
+main { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; padding: 16px; max-width: 1200px; margin: 0 auto; }
+@media (max-width: 860px) { main { grid-template-columns: minmax(0, 1fr); padding: 12px; } }
+section { min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+section + section { margin-top: 16px; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
+h2 .spacer { flex: 1; }
+button { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; font: inherit; cursor: pointer; }
+button:hover { border-color: var(--muted); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #1a1000; font-weight: 600; }
+button.danger:hover { border-color: var(--danger); color: var(--danger); }
+button.on { border-color: var(--accent); color: var(--accent); }
+button:disabled { opacity: .4; cursor: default; }
+input[type=text], input[type=number], input[type=time] { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; }
+.list { display: flex; flex-direction: column; gap: 6px; }
+.item { display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: 8px; background: var(--panel2); }
+.item.playing { outline: 1px solid var(--ok); }
+.item canvas { border-radius: 4px; flex: none; }
+.item .meta { flex: 1; min-width: 0; }
+.item .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item .sub { font-size: 12px; color: var(--muted); }
+.item button { padding: 4px 8px; }
+.empty { color: var(--muted); font-size: 13px; padding: 4px; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.row + .row { margin-top: 10px; }
+.editor { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 620px) { .editor { grid-template-columns: minmax(0, 1fr); } }
+#grid { touch-action: none; cursor: crosshair; display: block; width: min(360px, 100%); aspect-ratio: 1; border-radius: 8px; }
+.side { display: flex; flex-direction: column; gap: 12px; }
+.palette { display: grid; grid-template-columns: repeat(auto-fill, 28px); gap: 6px; max-width: 262px; }
+.swatch { width: 28px; height: 28px; border-radius: 6px; border: 2px solid transparent; padding: 0; }
+.swatch.sel { border-color: #fff; }
+input[type=color] { width: 62px; height: 28px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel2); padding: 2px; }
+.frames { display: flex; gap: 6px; overflow-x: auto; padding: 4px 2px 8px; }
+.frame { flex: none; border-radius: 6px; border: 2px solid transparent; cursor: pointer; position: relative; }
+.frame.sel { border-color: var(--accent); }
+.frame span { position: absolute; bottom: 2px; right: 4px; font-size: 10px; color: var(--muted); }
+.label { font-size: 12px; color: var(--muted); }
+.now { font-size: 12px; color: var(--ok); margin-bottom: 8px; }
+.now:empty { display: none; }
+.dot { width: 14px; height: 14px; border-radius: 50%; flex: none; }
+.item input[type=number] { width: 64px; padding: 4px 6px; }
+input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; }
+#toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--panel2); border: 1px solid var(--line); padding: 8px 14px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+#toast.show { opacity: 1; }
+#toast.err { border-color: var(--danger); color: var(--danger); }
+</style>
+</head>
+<body>
+<header>
+  <h1>LED Matrix</h1>
+  <label class="row"><span class="label">Helligkeit</span> <input id="brightness" type="range" min="0" max="40" value="15"></label>
+  <span id="status" class="status">verbinde…</span>
+</header>
+
+<main>
+  <div>
+    <section>
+      <h2>Auf der Matrix <span class="spacer"></span><button id="stop" title="Wiedergabe stoppen">■ Stopp</button></h2>
+      <div id="nowPlaying" class="now"></div>
+      <div id="deviceList" class="list"></div>
+      <div id="storage" class="label" style="margin-top:8px"></div>
+      <div class="row" style="margin-top:8px">
+        <button id="backup" title="Alle Animationen und die Playlist als Datei sichern">⬇ Sichern</button>
+        <button id="restore" title="Gesicherte Datei wieder auf die Matrix laden">⬆ Wiederherstellen</button>
+        <input id="restoreFile" type="file" accept=".json,application/json" hidden>
+      </div>
+    </section>
+    <section>
+      <h2>Effekte</h2>
+      <div class="row" style="margin-bottom:10px">
+        <input id="fxColor" type="color" value="#28ff50" title="Effektfarbe">
+        <label class="row" style="flex:1"><span class="label">Tempo</span> <input id="fxSpeed" type="range" min="1" max="10" value="5" style="flex:1"></label>
+      </div>
+      <div id="effectList" class="list"></div>
+    </section>
+    <section>
+      <h2>Vorlagen</h2>
+      <div id="templateList" class="list"></div>
+    </section>
+  </div>
+
+  <div>
+  <section>
+    <h2>Editor <span class="spacer"></span><button id="newDoc">Neu</button></h2>
+    <div class="row">
+      <input id="name" type="text" maxlength="32" placeholder="Name" style="flex:1;min-width:140px">
+      <label class="row"><span class="label">FPS</span> <input id="fps" type="number" min="1" max="30" style="width:64px"></label>
+      <button id="save" class="primary">Auf Matrix speichern ▶</button>
+    </div>
+
+    <div class="editor" style="margin-top:14px">
+      <canvas id="grid"></canvas>
+      <div class="side">
+        <div class="row" id="tools">
+          <button data-tool="pen" title="Stift (B)">✏️ Stift</button>
+          <button data-tool="erase" title="Radierer (E)">⌫ Radierer</button>
+          <button data-tool="fill" title="Füllen (F)">🪣 Füllen</button>
+          <button data-tool="pick" title="Pipette (I)">💧 Pipette</button>
+        </div>
+        <div class="row">
+          <input id="color" type="color" value="#ff8c1a" title="Farbe wählen">
+          <span class="label">Rechtsklick = radieren</span>
+        </div>
+        <div id="palette" class="palette"></div>
+        <div class="row">
+          <button id="undo" title="Rückgängig (Ctrl+Z)">↶</button>
+          <button id="redo" title="Wiederholen (Ctrl+Shift+Z)">↷</button>
+          <button data-shift="-1,0" title="Nach links verschieben">←</button>
+          <button data-shift="1,0" title="Nach rechts verschieben">→</button>
+          <button data-shift="0,-1" title="Nach oben verschieben">↑</button>
+          <button data-shift="0,1" title="Nach unten verschieben">↓</button>
+          <button id="clear" class="danger">Frame leeren</button>
+        </div>
+        <div class="row">
+          <button id="onion" title="Vorherigen Frame durchscheinen lassen">Zwiebelhaut</button>
+          <button id="live" title="Aktuellen Frame beim Zeichnen direkt auf der Matrix anzeigen">📡 Live auf Matrix</button>
+        </div>
+        <div>
+          <div class="label" style="margin-bottom:6px">Vorschau</div>
+          <canvas id="preview"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <h2 style="margin-top:16px">Frames <span id="frameInfo" class="label" style="text-transform:none;letter-spacing:0"></span></h2>
+    <div class="row">
+      <button id="addFrame">+ Leer</button>
+      <button id="dupFrame">⧉ Duplizieren</button>
+      <button id="moveLeft">◀</button>
+      <button id="moveRight">▶</button>
+      <button id="delFrame" class="danger">Löschen</button>
+    </div>
+    <div id="frames" class="frames" style="margin-top:8px"></div>
+  </section>
+
+  <section>
+    <h2>Playlist <span class="spacer"></span><span id="plTotal" class="label" style="text-transform:none;letter-spacing:0"></span></h2>
+    <div id="playlist" class="list"></div>
+    <div class="row" style="margin-top:10px">
+      <span class="label" style="flex:1">Mit ＋ bei Animationen und Effekten hinzufügen.</span>
+      <button id="plSave" class="primary">Playlist speichern ▶</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Nachtmodus</h2>
+    <div class="row">
+      <label class="row"><input id="nightOn" type="checkbox"> aktiv</label>
+      <span class="label">von</span> <input id="nightStart" type="time">
+      <span class="label">bis</span> <input id="nightEnd" type="time">
+    </div>
+    <div class="row">
+      <span class="label">Helligkeit nachts</span>
+      <input id="nightBright" type="range" min="0" max="40">
+      <span id="nightBrightVal" class="label"></span>
+    </div>
+    <div class="row"><span id="nightInfo" class="label"></span></div>
+  </section>
+  </div>
+</main>
+<div id="toast"></div>
+
+<script>
+'use strict';
+const N = 64, MAX_FPS = 30;
+const $ = s => document.querySelector(s);
+const blank = () => new Array(N).fill(0);
+const rgb = (r, g, b) => (r << 16) | (g << 8) | b;
+const hex = c => '#' + c.toString(16).padStart(6, '0');
+const css = c => c ? hex(c) : null;
+
+// ---------- Vorlagen ----------
+function sprite(rows, pal, dx = 0, dy = 0) {
+  const f = blank();
+  rows.forEach((row, y) => [...row].forEach((ch, x) => {
+    const X = x + dx, Y = y + dy;
+    if (pal[ch] !== undefined && X >= 0 && X < 8 && Y >= 0 && Y < 8) f[Y * 8 + X] = pal[ch];
+  }));
+  return f;
+}
+function hsv(h, s, v) {
+  const f = n => { const k = (n + h * 6) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+  return rgb(Math.round(f(5) * 255), Math.round(f(3) * 255), Math.round(f(1) * 255));
+}
+
+const TEMPLATES = [
+  (() => {
+    const pal = { o: rgb(255, 140, 26), e: rgb(40, 255, 80), k: rgb(150, 70, 0), n: rgb(255, 80, 150) };
+    const open = ['.o....o.', '.oo..oo.', '.oooooo.', '.oeooeo.', '.oooooo.', '.oonnoo.', '..oooo..', '........'];
+    const shut = open.map((r, i) => i === 3 ? '.okooko.' : r);
+    const dx = [0, 1, 1, 1, 0, -1, -1, -1], dy = [0, 0, 1, 0, 0, 0, 1, 0];
+    const frames = [];
+    for (let i = 0; i < 16; i++) frames.push(sprite(i === 12 ? shut : open, pal, dx[i % 8], dy[i % 8]));
+    return { name: 'Wippende Katze', fps: 6, frames };
+  })(),
+  (() => {
+    const cols = [rgb(0, 230, 255), rgb(40, 120, 255), rgb(150, 60, 255), rgb(255, 40, 200)];
+    const frames = [];
+    for (let i = 0; i < 24; i++) {
+      const t = i / 24 * Math.PI * 2, f = blank();
+      for (let x = 0; x < 8; x++) {
+        const a = Math.abs(0.6 * Math.sin(t + x * 0.8) + 0.4 * Math.sin(2 * t - x * 1.3));
+        const h = 1 + Math.round(a * 3);
+        for (let y = 0; y < 8; y++) { const d = y < 4 ? 3 - y : y - 4; if (d < h) f[y * 8 + x] = cols[d]; }
+      }
+      frames.push(f);
+    }
+    return { name: 'Soundwaves', fps: 12, frames };
+  })(),
+  (() => {
+    const pal = { x: rgb(255, 16, 48) };
+    const big = sprite(['.xx..xx.', 'xxxxxxxx', 'xxxxxxxx', 'xxxxxxxx', '.xxxxxx.', '..xxxx..', '...xx...', '........'], pal);
+    const small = sprite(['........', '..x..x..', '.xxxxxx.', '.xxxxxx.', '..xxxx..', '...xx...', '........', '........'], pal);
+    return { name: 'Herzschlag', fps: 6, frames: [big, small, big, small, small, small, small, small] };
+  })(),
+  (() => {
+    const frames = [];
+    for (let i = 0; i < 32; i++) {
+      const f = blank();
+      for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) f[y * 8 + x] = hsv(((x + y) / 14 + i / 32) % 1, 1, 1);
+      frames.push(f);
+    }
+    return { name: 'Regenbogen', fps: 15, frames };
+  })(),
+  (() => {
+    const phase = [3, 11, 7, 0, 13, 5, 9, 1], trail = [rgb(110, 170, 255), rgb(30, 70, 190), rgb(10, 25, 80)];
+    const frames = [];
+    for (let i = 0; i < 16; i++) {
+      const f = blank();
+      for (let x = 0; x < 8; x++) {
+        const head = (i + phase[x]) % 16 - 4;
+        trail.forEach((c, k) => { const y = head - k; if (y >= 0 && y < 8) f[y * 8 + x] = c; });
+      }
+      frames.push(f);
+    }
+    return { name: 'Regen', fps: 10, frames };
+  })(),
+  (() => {
+    const pal = { y: rgb(255, 200, 0), k: rgb(60, 30, 0) };
+    const face = ['..yyyy..', '.yyyyyy.', 'yykyykyy', 'yyyyyyyy', 'ykyyyyky', 'yykkkkyy', '.yyyyyy.', '..yyyy..'];
+    const wink = face.map((r, i) => i === 2 ? 'yykyyyyy' : i === 3 ? 'yyyyykky' : r);
+    const frames = [];
+    for (let i = 0; i < 12; i++) frames.push(sprite(i >= 9 && i < 11 ? wink : face, pal));
+    return { name: 'Smiley', fps: 5, frames };
+  })(),
+];
+
+// ---------- Binärformat (siehe Firmware) ----------
+function utf8Max(str, max) {
+  const enc = new TextEncoder();
+  let out = enc.encode('');
+  for (const ch of str) { const next = enc.encode(ch); if (out.length + next.length > max) break; const m = new Uint8Array(out.length + next.length); m.set(out); m.set(next, out.length); out = m; }
+  return out;
+}
+function encode(doc) {
+  const n = doc.frames.length, buf = new Uint8Array(40 + n * N * 3);
+  buf.set([76, 77, 65, 49]); // "LMA1"
+  buf[4] = doc.fps; buf[6] = n & 255; buf[7] = n >> 8;
+  buf.set(utf8Max(doc.name, 32), 8);
+  let o = 40;
+  for (const f of doc.frames) for (const c of f) { buf[o++] = c >> 16 & 255; buf[o++] = c >> 8 & 255; buf[o++] = c & 255; }
+  return buf;
+}
+function decode(ab) {
+  const b = new Uint8Array(ab);
+  if (String.fromCharCode(...b.slice(0, 4)) !== 'LMA1') throw new Error('Ungültige Datei');
+  const n = b[6] | b[7] << 8, frames = [];
+  for (let i = 0, o = 40; i < n; i++) { const f = []; for (let p = 0; p < N; p++, o += 3) f.push(rgb(b[o], b[o + 1], b[o + 2])); frames.push(f); }
+  return { name: new TextDecoder().decode(b.slice(8, 40)).replace(/\0+$/, ''), fps: b[4], frames };
+}
+function slug(name) {
+  const s = name.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 20);
+  return s || 'animation';
+}
+
+// ---------- Zeichnen ----------
+function drawMatrix(canvas, frame, size, ghost) {
+  const dpr = window.devicePixelRatio || 1, px = Math.round(size * dpr);
+  if (canvas.width !== px) { canvas.width = canvas.height = px; canvas.style.width = canvas.style.height = size + 'px'; }
+  const ctx = canvas.getContext('2d'), cell = px / 8, gap = Math.max(1, cell * 0.1), r = cell * 0.18;
+  ctx.fillStyle = '#0b0b0d'; ctx.fillRect(0, 0, px, px);
+  for (let i = 0; i < N; i++) {
+    const x = (i % 8) * cell + gap / 2, y = Math.floor(i / 8) * cell + gap / 2;
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = css(frame[i]) || '#26272c';
+    if (!frame[i] && ghost && ghost[i]) { ctx.fillStyle = css(ghost[i]); ctx.globalAlpha = 0.25; }
+    ctx.beginPath(); ctx.roundRect(x, y, cell - gap, cell - gap, r); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ---------- Zustand ----------
+const PALETTE = [0xffffff, 0xff1030, 0xff8c1a, 0xffd000, 0x28ff50, 0x00e6ff, 0x2878ff, 0x9a3cff,
+                 0xff28c8, 0xff5096, 0x963c00, 0x7f7f7f, 0x3c1e00, 0x006432, 0x001e78, 0x000000];
+let doc, cur, dirty, undoStack = [], redoStack = [];
+let tool = 'pen', color = 0xff8c1a, onion = true;
+let device = { anims: [], playing: '', maxFrames: 600 }, online = false;
+
+function newDoc(src) {
+  doc = src ? { id: src.id || null, name: src.name, fps: src.fps, frames: src.frames.map(f => f.slice()) }
+            : { id: null, name: 'Neue Animation', fps: 8, frames: [blank()] };
+  cur = 0; dirty = false; undoStack = []; redoStack = [];
+  $('#name').value = doc.name; $('#fps').value = doc.fps;
+  render();
+}
+function confirmDiscard() { return !dirty || confirm('Ungespeicherte Änderungen verwerfen?'); }
+function snapshot() { return { frames: doc.frames.map(f => f.slice()), cur }; }
+function pushUndo() { undoStack.push(snapshot()); if (undoStack.length > 100) undoStack.shift(); redoStack = []; dirty = true; }
+function restore(from, to) { if (!from.length) return; to.push(snapshot()); const s = from.pop(); doc.frames = s.frames; cur = s.cur; dirty = true; render(); }
+
+// ---------- Render ----------
+const grid = $('#grid'), preview = $('#preview');
+function gridSize() { return grid.getBoundingClientRect().width || 360; }
+function renderGrid() { drawMatrix(grid, doc.frames[cur], gridSize(), onion && cur > 0 ? doc.frames[cur - 1] : null); sendLive(); }
+function renderFrames() {
+  const box = $('#frames');
+  box.replaceChildren(...doc.frames.map((f, i) => {
+    const d = document.createElement('div'), c = document.createElement('canvas'), s = document.createElement('span');
+    d.className = 'frame' + (i === cur ? ' sel' : ''); s.textContent = i + 1;
+    drawMatrix(c, f, 52); d.append(c, s);
+    d.onclick = () => { cur = i; render(); };
+    return d;
+  }));
+  box.children[cur]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  $('#frameInfo').textContent = `${cur + 1} / ${doc.frames.length}`;
+}
+function renderTools() {
+  document.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === tool));
+  document.querySelectorAll('.swatch').forEach(b => b.classList.toggle('sel', +b.dataset.c === color));
+  $('#color').value = hex(color);
+  $('#onion').classList.toggle('on', onion);
+  $('#live').classList.toggle('on', live);
+  $('#undo').disabled = !undoStack.length; $('#redo').disabled = !redoStack.length;
+  $('#delFrame').disabled = doc.frames.length < 2;
+}
+function render() { renderGrid(); renderFrames(); renderTools(); }
+
+// ---------- Editor-Interaktion ----------
+function cellAt(e) {
+  const r = grid.getBoundingClientRect();
+  const x = Math.floor((e.clientX - r.left) / r.width * 8), y = Math.floor((e.clientY - r.top) / r.height * 8);
+  return x >= 0 && x < 8 && y >= 0 && y < 8 ? y * 8 + x : -1;
+}
+function floodFill(f, start, to) {
+  const from = f[start]; if (from === to) return;
+  const stack = [start];
+  while (stack.length) {
+    const i = stack.pop(); if (f[i] !== from) continue; f[i] = to;
+    const x = i % 8, y = i >> 3;
+    if (x > 0) stack.push(i - 1); if (x < 7) stack.push(i + 1); if (y > 0) stack.push(i - 8); if (y < 7) stack.push(i + 8);
+  }
+}
+let painting = null;
+grid.addEventListener('contextmenu', e => e.preventDefault());
+grid.addEventListener('pointerdown', e => {
+  const i = cellAt(e); if (i < 0) return;
+  const t = e.button === 2 ? 'erase' : tool, f = doc.frames[cur];
+  if (t === 'pick') { color = f[i] || color; tool = 'pen'; renderTools(); return; }
+  pushUndo();
+  if (t === 'fill') { floodFill(f, i, color); render(); return; }
+  painting = t === 'erase' ? 0 : color;
+  grid.setPointerCapture(e.pointerId);
+  f[i] = painting; renderGrid();
+});
+grid.addEventListener('pointermove', e => {
+  if (painting === null) return;
+  const i = cellAt(e); if (i < 0 || doc.frames[cur][i] === painting) return;
+  doc.frames[cur][i] = painting; renderGrid();
+});
+const endPaint = () => { if (painting !== null) { painting = null; renderFrames(); renderTools(); } };
+grid.addEventListener('pointerup', endPaint);
+grid.addEventListener('pointercancel', endPaint);
+
+function shiftFrame(dx, dy) {
+  pushUndo();
+  const src = doc.frames[cur], f = blank();
+  for (let i = 0; i < N; i++) { const x = (i % 8 + dx + 8) % 8, y = ((i >> 3) + dy + 8) % 8; f[y * 8 + x] = src[i]; }
+  doc.frames[cur] = f; render();
+}
+function edit(fn) { pushUndo(); fn(); render(); }
+
+document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => { tool = b.dataset.tool; renderTools(); });
+document.querySelectorAll('[data-shift]').forEach(b => b.onclick = () => shiftFrame(...b.dataset.shift.split(',').map(Number)));
+$('#palette').append(...PALETTE.map(c => {
+  const b = document.createElement('button'); b.className = 'swatch'; b.dataset.c = c; b.style.background = hex(c); b.title = hex(c);
+  b.onclick = () => { color = c; if (tool === 'erase' || tool === 'pick') tool = 'pen'; renderTools(); };
+  return b;
+}));
+$('#color').oninput = e => { color = parseInt(e.target.value.slice(1), 16); renderTools(); };
+$('#undo').onclick = () => restore(undoStack, redoStack);
+$('#redo').onclick = () => restore(redoStack, undoStack);
+$('#clear').onclick = () => edit(() => doc.frames[cur] = blank());
+$('#onion').onclick = () => { onion = !onion; render(); };
+$('#addFrame').onclick = () => { if (doc.frames.length < device.maxFrames) edit(() => doc.frames.splice(++cur, 0, blank())); };
+$('#dupFrame').onclick = () => { if (doc.frames.length < device.maxFrames) edit(() => doc.frames.splice(cur + 1, 0, doc.frames[cur++].slice())); };
+$('#delFrame').onclick = () => { if (doc.frames.length > 1) edit(() => { doc.frames.splice(cur, 1); cur = Math.min(cur, doc.frames.length - 1); }); };
+$('#moveLeft').onclick = () => { if (cur > 0) edit(() => { [doc.frames[cur - 1], doc.frames[cur]] = [doc.frames[cur], doc.frames[cur - 1]]; cur--; }); };
+$('#moveRight').onclick = () => { if (cur < doc.frames.length - 1) edit(() => { [doc.frames[cur + 1], doc.frames[cur]] = [doc.frames[cur], doc.frames[cur + 1]]; cur++; }); };
+$('#name').oninput = e => { doc.name = e.target.value; dirty = true; };
+$('#fps').onchange = e => { doc.fps = Math.max(1, Math.min(MAX_FPS, Math.round(+e.target.value) || 1)); e.target.value = doc.fps; dirty = true; };
+$('#newDoc').onclick = () => { if (confirmDiscard()) newDoc(); };
+$('#save').onclick = save;
+window.addEventListener('resize', renderGrid);
+window.addEventListener('keydown', e => {
+  if (e.target.matches('input')) return;
+  const k = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); e.shiftKey ? restore(redoStack, undoStack) : restore(undoStack, redoStack); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const tools = { b: 'pen', e: 'erase', f: 'fill', i: 'pick' };
+  if (tools[k]) { tool = tools[k]; renderTools(); }
+  else if (k === 'arrowleft' && cur > 0) { cur--; render(); }
+  else if (k === 'arrowright' && cur < doc.frames.length - 1) { cur++; render(); }
+});
+window.addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
+
+// ---------- Animationen im Browser abspielen (Vorschau + Vorlagen) ----------
+const players = []; // { canvas, size, get: () => ({fps, frames}), t, i }
+function animate(now) {
+  for (const p of players) {
+    const a = p.get();
+    if (!p.t || now - p.t >= 1000 / a.fps) { p.t = now; p.i = (p.i + 1) % a.frames.length; drawMatrix(p.canvas, a.frames[p.i], p.size); }
+  }
+  requestAnimationFrame(animate);
+}
+players.push({ canvas: preview, size: 120, get: () => doc, i: -1 });
+
+$('#templateList').append(...TEMPLATES.map(t => {
+  const row = document.createElement('div'), c = document.createElement('canvas'), btn = document.createElement('button');
+  row.className = 'item';
+  row.innerHTML = `<div class="meta"><div class="name"></div><div class="sub">${t.frames.length} Frames · ${t.fps} FPS</div></div>`;
+  row.querySelector('.name').textContent = t.name;
+  btn.textContent = 'Bearbeiten';
+  btn.onclick = () => { if (confirmDiscard()) newDoc(t); };
+  row.prepend(c); row.append(btn);
+  players.push({ canvas: c, size: 40, get: () => t, i: -1 });
+  return row;
+}));
+
+// ---------- Gerät ----------
+const EFFECTS = { fire: 'Feuer', plasma: 'Plasma', life: 'Game of Life', twinkle: 'Funkeln', rain: 'Digitaler Regen', breathe: 'Atmen' };
+const COLORLESS = ['fire', 'plasma'];
+let toastTimer;
+function toast(msg, err) {
+  const t = $('#toast'); t.textContent = msg; t.className = 'show' + (err ? ' err' : '');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = '', 2500);
+}
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  if (!r.ok) throw new Error(await r.text() || r.statusText);
+  return r;
+}
+const post = (path, data) => api(path, { method: 'POST', body: data && new URLSearchParams(data) });
+let firstLoad = true;
+async function refresh() {
+  try {
+    device = await (await api('/api/state')).json();
+    online = true;
+    if (firstLoad) { firstLoad = false; await loadDeviceSettings(); }
+  } catch { online = false; }
+  renderDevice();
+}
+function el(html) { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; }
+function renderDevice() {
+  const st = $('#status');
+  st.textContent = online ? '● verbunden' : '● Matrix nicht erreichbar';
+  st.className = 'status' + (online ? '' : ' off');
+  $('#save').disabled = $('#plSave').disabled = !online;
+  $('#brightness').max = $('#nightBright').max = device.maxBrightness ?? 40;
+  if (device.brightness !== undefined && document.activeElement !== $('#brightness')) $('#brightness').value = device.brightness;
+  $('#storage').textContent = device.freeBytes !== undefined ? `Freier Speicher: ${(device.freeBytes / 1024).toFixed(0)} KB` : '';
+  const anim = device.anims.find(a => a.id === device.playing);
+  $('#nowPlaying').textContent = !online ? '' :
+    (device.playlistActive ? `▶ Playlist · Eintrag ${device.playlistPos + 1}: ` : device.playing || device.effect ? '▶ ' : '') +
+    (anim ? anim.name : device.effect ? 'Effekt ' + EFFECTS[device.effect] : '');
+  renderEffects(); renderNightInfo();
+  if (!$('#playlist').contains(document.activeElement)) renderPlaylist();
+  const list = $('#deviceList');
+  if (!device.anims.length) { list.innerHTML = `<div class="empty">${online ? 'Noch keine Animationen gespeichert.' : '–'}</div>`; return; }
+  list.replaceChildren(...device.anims.sort((a, b) => a.name.localeCompare(b.name)).map(a => {
+    const row = el(`<div class="item${a.id === device.playing ? ' playing' : ''}"><div class="meta"><div class="name"></div><div class="sub">${a.frames} Frames · ${a.fps} FPS</div></div>
+      <button title="Abspielen">▶</button><button title="Bearbeiten">✎</button><button title="Zur Playlist hinzufügen">＋</button><button class="danger" title="Löschen">🗑</button></div>`);
+    row.querySelector('.name').textContent = a.name || a.id;
+    const [play, ed, add, del] = row.querySelectorAll('button');
+    play.onclick = () => run(() => post('/api/play?id=' + a.id));
+    ed.onclick = () => run(async () => {
+      if (!confirmDiscard()) return;
+      const d = decode(await (await api('/api/anim?id=' + a.id)).arrayBuffer());
+      newDoc({ ...d, id: a.id });
+    });
+    add.onclick = () => addToPlaylist({ kind: 'a', id: a.id });
+    del.onclick = () => run(async () => {
+      if (!confirm(`„${a.name}“ von der Matrix löschen?`)) return;
+      await post('/api/delete?id=' + a.id);
+      if (doc.id === a.id) doc.id = null;
+    });
+    return row;
+  }));
+}
+async function run(fn) {
+  try { await fn(); } catch (e) { toast(e.message, true); }
+  await refresh();
+}
+async function save() {
+  await run(async () => {
+    let id = doc.id;
+    if (!id) {
+      const base = slug(doc.name); id = base;
+      for (let n = 2; device.anims.some(a => a.id === id); n++) id = `${base}-${n}`;
+    }
+    const body = new FormData();
+    body.append('file', new Blob([encode(doc)], { type: 'application/octet-stream' }), id + '.bin');
+    await api('/api/anim?id=' + id, { method: 'POST', body });
+    await post('/api/play?id=' + id);
+    doc.id = id; dirty = false;
+    toast('Gespeichert und abgespielt');
+  });
+}
+async function loadDeviceSettings() {
+  playlist = parsePlaylist(await (await api('/api/playlist')).text());
+  playlistDirty = false;
+  const n = device.night, hm = m => `${String(m / 60 | 0).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  $('#nightOn').checked = n.enabled; $('#nightStart').value = hm(n.start); $('#nightEnd').value = hm(n.end);
+  $('#nightBright').value = n.brightness; $('#nightBrightVal').textContent = n.brightness || 'aus';
+  if (device.effect) { $('#fxColor').value = '#' + device.effectColor; $('#fxSpeed').value = device.effectSpeed; }
+}
+function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+
+$('#brightness').oninput = debounce(e => post('/api/brightness', { value: e.target.value }).catch(err => toast(err.message, true)), 150);
+$('#stop').onclick = () => run(() => post('/api/stop'));
+
+// ---------- Sichern / Wiederherstellen ----------
+// Backup-Datei: { format: "led-matrix-backup", version: 1, anims: [{id, name, fps, frames: [384 Hex-Zeichen]}], playlist }
+const frameHex = f => f.map(c => c.toString(16).padStart(6, '0')).join('');
+const hexFrame = h => Array.from({ length: N }, (_, i) => parseInt(h.slice(i * 6, i * 6 + 6), 16));
+$('#backup').onclick = () => run(async () => {
+  const anims = [];
+  for (const a of device.anims) {
+    const d = decode(await (await api('/api/anim?id=' + a.id)).arrayBuffer());
+    anims.push({ id: a.id, name: d.name, fps: d.fps, frames: d.frames.map(frameHex) });
+  }
+  const playlistText = await (await api('/api/playlist')).text();
+  const json = JSON.stringify({ format: 'led-matrix-backup', version: 1, created: new Date().toISOString(), anims, playlist: playlistText });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+  link.download = `led-matrix-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  toast(`${anims.length} Animationen gesichert`);
+});
+function parseBackup(text) {
+  let b;
+  try { b = JSON.parse(text); } catch { throw new Error('Datei ist kein gültiges JSON'); }
+  if (b?.format !== 'led-matrix-backup' || b.version !== 1 || !Array.isArray(b.anims)) throw new Error('Keine LED-Matrix-Sicherung');
+  const anims = b.anims.map(a => {
+    const ok = /^[a-z0-9_-]{1,24}$/.test(a.id) && typeof a.name === 'string' && Number.isInteger(a.fps) && a.fps >= 1 && a.fps <= 60 &&
+      Array.isArray(a.frames) && a.frames.length >= 1 && a.frames.length <= device.maxFrames &&
+      a.frames.every(f => typeof f === 'string' && /^[0-9a-f]{384}$/i.test(f));
+    if (!ok) throw new Error(`Ungültige Animation in der Sicherung: ${a?.id ?? '?'}`);
+    return { id: a.id, name: a.name, fps: a.fps, frames: a.frames.map(hexFrame) };
+  });
+  return { anims, playlist: typeof b.playlist === 'string' ? b.playlist : '' };
+}
+$('#restore').onclick = () => $('#restoreFile').click();
+$('#restoreFile').onchange = e => run(async () => {
+  const file = e.target.files[0]; e.target.value = '';
+  if (!file) return;
+  const backup = parseBackup(await file.text());
+  const existing = backup.anims.filter(a => device.anims.some(d => d.id === a.id)).length;
+  if (!confirm(`${backup.anims.length} Animationen wiederherstellen?` + (existing ? `\n${existing} davon gibt es schon – sie werden überschrieben.` : ''))) return;
+  for (const [i, a] of backup.anims.entries()) {
+    toast(`Lade ${i + 1}/${backup.anims.length}: ${a.name}`);
+    const body = new FormData();
+    body.append('file', new Blob([encode(a)], { type: 'application/octet-stream' }), a.id + '.bin');
+    await api('/api/anim?id=' + a.id, { method: 'POST', body });
+  }
+  // Playlist nur übernehmen, wenn auf der Matrix noch keine gespeichert ist
+  const restorePlaylist = backup.playlist.trim() && !(await (await api('/api/playlist')).text()).trim();
+  if (restorePlaylist) {
+    await post('/api/playlist', { data: backup.playlist });
+    playlist = parsePlaylist(backup.playlist); playlistDirty = false;
+  }
+  toast(`${backup.anims.length} Animationen wiederhergestellt` + (restorePlaylist ? ' (inkl. Playlist)' : ''));
+});
+
+// ---------- Effekte ----------
+const fxParams = () => ({ color: $('#fxColor').value.slice(1), speed: $('#fxSpeed').value });
+function renderEffects() {
+  $('#effectList').replaceChildren(...Object.entries(EFFECTS).map(([key, label]) => {
+    const on = device.effect === key && !device.playlistActive;
+    const row = el(`<div class="item${on ? ' playing' : ''}"><div class="meta"><div class="name"></div><div class="sub">${COLORLESS.includes(key) ? 'eigene Farben' : 'Farbe wählbar'}</div></div>
+      <button title="Abspielen">▶</button><button title="Zur Playlist hinzufügen">＋</button></div>`);
+    row.querySelector('.name').textContent = label;
+    const [play, add] = row.querySelectorAll('button');
+    play.onclick = () => run(() => post('/api/effect', { name: key, ...fxParams() }));
+    add.onclick = () => addToPlaylist({ kind: 'e', effect: key, color: parseInt(fxParams().color, 16), speed: +fxParams().speed });
+    return row;
+  }));
+}
+// Läuft gerade ein Effekt, übernimmt er Farb- und Tempoänderungen sofort.
+const updateRunningEffect = debounce(() => {
+  if (device.effect && !device.playlistActive) run(() => post('/api/effect', { name: device.effect, ...fxParams() }));
+}, 250);
+$('#fxColor').oninput = updateRunningEffect;
+$('#fxSpeed').oninput = updateRunningEffect;
+
+// ---------- Playlist ----------
+// Zeilenformat wie in der Firmware: "a <id> <sek>" bzw. "e <effekt> <rrggbb> <tempo> <sek>"
+let playlist = [], playlistDirty = false;
+function parsePlaylist(text) {
+  return text.split('\n').map(l => l.trim().split(/\s+/)).filter(t => t[0] === 'a' || t[0] === 'e').map(t => t[0] === 'a'
+    ? { kind: 'a', id: t[1], seconds: +t[2] || 10 }
+    : { kind: 'e', effect: t[1], color: parseInt(t[2], 16), speed: +t[3], seconds: +t[4] || 10 });
+}
+const itemLine = it => it.kind === 'a' ? `a ${it.id} ${it.seconds}` : `e ${it.effect} ${hex(it.color).slice(1)} ${it.speed} ${it.seconds}`;
+function addToPlaylist(it) {
+  if (playlist.length >= 32) return toast('Maximal 32 Einträge', true);
+  playlist.push({ seconds: 10, ...it }); playlistDirty = true; renderPlaylist();
+  toast('Zur Playlist hinzugefügt – speichern nicht vergessen');
+}
+function renderPlaylist() {
+  const box = $('#playlist');
+  $('#plSave').textContent = playlistDirty ? 'Playlist speichern ▶ •' : 'Playlist speichern ▶';
+  const total = playlist.reduce((s, it) => s + it.seconds, 0);
+  $('#plTotal').textContent = playlist.length ? `${playlist.length} Einträge · ${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')} min` : '';
+  if (!playlist.length) { box.innerHTML = '<div class="empty">Leer.</div>'; return; }
+  box.replaceChildren(...playlist.map((it, i) => {
+    const anim = it.kind === 'a' && device.anims.find(a => a.id === it.id);
+    const active = device.playlistActive && !playlistDirty && device.playlistPos === i;
+    const row = el(`<div class="item${active ? ' playing' : ''}">
+      <div class="dot"></div><div class="meta"><div class="name"></div><div class="sub"></div></div>
+      <input type="number" min="1" max="3600" title="Dauer in Sekunden"><span class="label">s</span>
+      <button title="Nach oben">↑</button><button title="Nach unten">↓</button><button class="danger" title="Entfernen">✕</button></div>`);
+    const dot = row.querySelector('.dot');
+    if (it.kind === 'e' && !COLORLESS.includes(it.effect)) dot.style.background = hex(it.color);
+    else dot.style.border = '1px solid var(--line)';
+    row.querySelector('.name').textContent = it.kind === 'a' ? (anim ? anim.name : `${it.id} (fehlt)`) : EFFECTS[it.effect] || it.effect;
+    row.querySelector('.sub').textContent = it.kind === 'a' ? 'Animation' : `Effekt · Tempo ${it.speed}`;
+    const secs = row.querySelector('input');
+    secs.value = it.seconds;
+    secs.onchange = () => { it.seconds = Math.max(1, Math.min(3600, Math.round(+secs.value) || 10)); playlistDirty = true; renderPlaylist(); };
+    const [up, down, del] = row.querySelectorAll('button');
+    const move = d => { [playlist[i], playlist[i + d]] = [playlist[i + d], playlist[i]]; playlistDirty = true; renderPlaylist(); };
+    up.disabled = i === 0; down.disabled = i === playlist.length - 1;
+    up.onclick = () => move(-1); down.onclick = () => move(1);
+    del.onclick = () => { playlist.splice(i, 1); playlistDirty = true; renderPlaylist(); };
+    return row;
+  }));
+}
+$('#plSave').onclick = () => run(async () => {
+  if (!playlist.length) throw new Error('Playlist ist leer');
+  await post('/api/playlist', { data: playlist.map(itemLine).join('\n') });
+  playlistDirty = false; toast('Playlist gespeichert und gestartet');
+});
+
+// ---------- Nachtmodus ----------
+const toMinutes = v => { const [h, m] = v.split(':').map(Number); return h * 60 + m; };
+function renderNightInfo() {
+  const n = device.night;
+  $('#nightInfo').textContent = !online ? '' : !device.time ? 'Uhrzeit der Matrix noch nicht synchronisiert.' :
+    `Uhrzeit der Matrix: ${device.time}${n?.active ? ' · Nachtmodus aktiv' : ''}`;
+}
+const saveNight = debounce(() => {
+  if (!$('#nightStart').value || !$('#nightEnd').value) return;
+  run(() => post('/api/night', {
+    enabled: $('#nightOn').checked ? 1 : 0, start: toMinutes($('#nightStart').value),
+    end: toMinutes($('#nightEnd').value), brightness: $('#nightBright').value,
+  }));
+}, 400);
+['#nightOn', '#nightStart', '#nightEnd'].forEach(s => $(s).onchange = saveNight);
+$('#nightBright').oninput = e => { $('#nightBrightVal').textContent = +e.target.value || 'aus'; saveNight(); };
+
+// ---------- Live-Vorschau ----------
+// Sendet den aktuellen Frame an die Matrix; höchstens eine Anfrage gleichzeitig, die neueste gewinnt.
+let live = false, liveBusy = false, livePending = false;
+function sendLive() {
+  if (!live) return;
+  if (liveBusy) { livePending = true; return; }
+  liveBusy = true;
+  post('/api/live', { data: frameHex(doc.frames[cur]) })
+    .catch(e => { live = false; renderTools(); toast(e.message, true); })
+    .finally(() => { liveBusy = false; if (livePending) { livePending = false; sendLive(); } });
+}
+function setLive(on) {
+  live = on; renderTools();
+  if (on) sendLive(); else post('/api/live', { end: 1 }).catch(() => {});
+}
+$('#live').onclick = () => setLive(!live);
+setInterval(sendLive, 5000); // hält die Live-Vorschau aktiv (Firmware-Timeout 15 s)
+window.addEventListener('pagehide', () => { if (live) navigator.sendBeacon('/api/live', new URLSearchParams({ end: 1 })); });
+
+newDoc(TEMPLATES[0]);
+requestAnimationFrame(animate);
+refresh();
+setInterval(refresh, 10000);
+</script>
+</body>
+</html>
