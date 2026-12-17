@@ -157,7 +157,7 @@ input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; }
     <div id="playlist" class="list"></div>
     <div class="row" style="margin-top:10px">
       <span class="label" style="flex:1">Mit ＋ bei Animationen und Effekten hinzufügen.</span>
-      <button id="plSave" class="primary">Playlist speichern ▶</button>
+      <button id="plSave" class="primary" title="Speichert Änderungen und startet die Playlist">▶ Playlist abspielen</button>
     </div>
   </section>
 
@@ -639,7 +639,7 @@ function addToPlaylist(it) {
 }
 function renderPlaylist() {
   const box = $('#playlist');
-  $('#plSave').textContent = playlistDirty ? 'Playlist speichern ▶ •' : 'Playlist speichern ▶';
+  $('#plSave').textContent = playlistDirty ? '▶ Speichern & abspielen' : '▶ Playlist abspielen';
   const total = playlist.reduce((s, it) => s + it.seconds, 0);
   $('#plTotal').textContent = playlist.length ? `${playlist.length} Einträge · ${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')} min` : '';
   if (!playlist.length) { box.innerHTML = '<div class="empty">Leer.</div>'; return; }
@@ -669,7 +669,7 @@ function renderPlaylist() {
 $('#plSave').onclick = () => run(async () => {
   if (!playlist.length) throw new Error('Playlist ist leer');
   await post('/api/playlist', { data: playlist.map(itemLine).join('\n') });
-  playlistDirty = false; toast('Playlist gespeichert und gestartet');
+  playlistDirty = false; toast('Playlist läuft');
 });
 
 // ---------- Nachtmodus ----------
