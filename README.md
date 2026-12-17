@@ -3,6 +3,13 @@
 Pixel-Animationen im Browser zeichnen und per WLAN auf die **Waveshare ESP32-S3-Matrix** (8×8) laden.
 Die Web-App läuft direkt auf dem ESP – kein Server nötig.
 
+![Web-App mit Editor, Effekten, Playlist und Nachtmodus](docs/screenshots/webapp.png)
+
+<p>
+  <img src="docs/screenshots/mobile.png" alt="Web-App auf dem Handy" width="260">
+  <img src="docs/screenshots/editor.png" alt="Pixel-Editor mit Frames und Vorschau" width="520">
+</p>
+
 ```
 web/index.html              Web-App (Editor, Vorlagen, Geräteverwaltung)
 firmware/led_matrix/        Arduino-Sketch
@@ -53,6 +60,9 @@ Danach im Browser **http://matrix.local** öffnen (oder die IP aus dem Router).
 
 Parametrisches Modell in `cad/enclosure.py` (build123d), Dateien in `cad/out/`:
 
+![Gehäuse: Front mit Diffusor, Rückdeckel, Schnitt mit Board](docs/screenshots/gehaeuse.png)
+
+
 | Datei | Inhalt |
 |---|---|
 | `front_gehaeuse_diffusor.3mf` / `.step` | Gehäuse (schwarz) + Diffusor (transparent) als getrennte Bodies, bereits in Druckorientierung |
@@ -80,3 +90,7 @@ die vier Eckstifte klemmen die Platine gegen das Raster. BOOT-Taste durch das kl
 - Beim ersten Test prüfen: Stimmen Farben (Rot ist rot?) und Ausrichtung (Katzenohren oben)?
   Sonst in `led_matrix.ino` `NEO_RGB` ↔ `NEO_GRB` bzw. `ledIndex()` anpassen.
 - Max. 600 Frames pro Animation, ca. 1,4 MB Speicher für Animationen.
+
+## Lizenz
+
+[MIT](LICENSE) – frei verwendbar, veränderbar und weitergebbar.
